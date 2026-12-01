@@ -34,6 +34,12 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r server/requirements.txt pyinstaller
 
+      - name: Stamp the version
+        run: |
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then v="${GITHUB_REF_NAME#v}"; else v="0.0.0-dev"; fi
+          printf '__version__ = "%s"\n' "$v" > server/qi_mcp/_version.py
+          cat server/qi_mcp/_version.py
+
       - name: Build qi-mcp.exe
         working-directory: server
         run: pyinstaller --noconfirm packaging/qi-mcp.spec
@@ -47,9 +53,6 @@ jobs:
           cp server/packaging/README-windows.txt release/qi-mcp/
           ls -la release/qi-mcp release/qi-mcp/econnect
 
-      - name: Smoke test (no QI server needed)
-        run: python .github/scripts/smoke_test.py release/qi-mcp
-
       - name: Zip
         id: zip
         shell: pwsh
@@ -57,6 +60,9 @@ jobs:
           $name = if ($env:GITHUB_REF_TYPE -eq "tag") { "qi-mcp-windows-$($env:GITHUB_REF_NAME).zip" } else { "qi-mcp-windows-$($env:GITHUB_SHA.Substring(0,7)).zip" }
           Compress-Archive -Path release/qi-mcp -DestinationPath $name
           "name=$name" >> $env:GITHUB_OUTPUT
+
+      - name: Smoke test (no QI server needed)
+        run: python .github/scripts/smoke_test.py release/qi-mcp "${{ steps.zip.outputs.name }}"
 
       - uses: actions/upload-artifact@v4
         with:

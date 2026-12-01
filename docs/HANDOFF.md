@@ -96,7 +96,7 @@ Další systémové řezy leží v rozsahu `900,0`–`954,0` (jiné s `u` = 0 do
 - Spouštět s `WINEPREFIX=$HOME/.wine-qi WINEARCH=win64 WINEDEBUG=-all MVK_CONFIG_LOG_LEVEL=0 WINEDLLOVERRIDES="mscoree,mshtml="` a pracovním adresářem `EConnect_pack/`. Cesty pro Wine jako `Z:/Users/…`.
 - Knihovny eConnectu 117.2.9.0 + OpenSSL jsou ve `vendor/econnect/` (kvůli sestavení vydání). `Client.exe` a `Client.ini` (obsahuje přihlašovací údaje k FTP) v repozitáři nejsou; lokálně jsou v `EConnect_pack/`.
 - Vývojový aplikační server je dostupný jen z firemní sítě Adapticy, port 42444 (verze 117.29). Na portu 33444 běží jiný server (117.2). Přihlašovací údaje se předávají proměnnými `QI_USER` a `QI_PASS`; v repozitáři nejsou.
-- Pro zákazníky se počítá s během na Windows vedle aplikačního serveru. Dočasný Windows virtuál: 10.11.18.44 (RDP; SSH se zřizovalo).
+- Pro zákazníky se počítá s během na Windows vedle aplikačního serveru.
 
 ## 7. Nástroje v `probe/`
 
@@ -143,6 +143,10 @@ Hotový a otestovaný na Macu proti vývojovému serveru; podrobnosti a seznam n
 ### Vydání pro Windows
 
 Workflow `.github/workflows/release-windows.yml` po pushnutí tagu `v*` sestaví na Windows `qi-mcp.exe`, přibalí knihovny z `vendor/econnect/` (EConnect 117.29), `setup.bat` a návod a zveřejní zip jako vydání. Součástí je kontrola bez QI serveru: načtení `EConnect.dll` na Windows a MCP handshake zabaleného exe. Pro jinou verzi QI je potřeba vyměnit obsah `vendor/econnect/`.
+
+### Automatická aktualizace
+
+Od verze 0.1.2 si zabalený `qi-mcp.exe` při startu na pozadí zkontroluje poslední vydání na GitHubu (`releases/latest`, bez přihlášení – repozitář proto musí být veřejný). Novější exe stáhne a vymění na místě (běžící exe přejmenuje na `.old`), změněné knihovny eConnectu připraví do `econnect.new` a nasadí je při dalším startu, než se načtou. Nová verze tedy platí po dalším spuštění Claude Desktop. Stav je vidět v `qi_session_info`; vypnutí `QI_AUTO_UPDATE=0`. Kód: `server/qi_mcp/updater.py`, test `server/tests/test_updater.py` a zkouška na Windows ve workflow.
 
 ## 11. Doporučené další kroky
 

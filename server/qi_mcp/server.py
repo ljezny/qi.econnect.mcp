@@ -100,7 +100,10 @@ Hodnoty se nikdy nezkracují. Výpisy dat jsou stránkované (limit/offset); kdy
 v poli notes a poradí, jak získat zbytek.
 """
 
-mcp = MCPServer(name="qi", title="QI – virtuální vývojář", instructions=INSTRUCTIONS, version="0.1.0")
+from ._version import __version__  # noqa: E402
+from . import updater  # noqa: E402
+
+mcp = MCPServer(name="qi", title="QI – virtuální vývojář", instructions=INSTRUCTIONS, version=__version__)
 
 _qi: QI | None = None
 _qi_lock = threading.Lock()
@@ -185,6 +188,8 @@ def qi_session_info() -> CallToolResult:
     def body(qi: QI):
         return ok({
             "server": f"{qi.b.server}:{qi.b.port}",
+            "qi_mcp_version": __version__,
+            "aktualizace": updater.status["state"],
             "econnect_version": qi.b.version,
             "user": qi.b.user,
             "login_account_id_909": qi.login_account(),
@@ -662,6 +667,15 @@ def main():
             pass
     logging.basicConfig(level=os.environ.get("QI_LOG_LEVEL", "INFO"), stream=sys.stderr,
                         format="%(asctime)s %(name)s %(levelname)s %(message)s")
+    from .bridge import app_dir
+    # Staged EConnect update must be applied before the worker loads the DLLs.
+    if getattr(sys, "frozen", False) and sys.platform == "win32":
+        try:
+            updater.apply_staged(app_dir())
+        except Exception as e:
+            log.warning("applying the staged update failed: %s", e)
+    log.info("qi-mcp %s", __version__)
+    threading.Thread(target=updater.run_at_startup, args=(app_dir(),), daemon=True).start()
     # Start Wine and log in in the background so the first tool call is fast.
     def warm():
         try:

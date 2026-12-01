@@ -20,7 +20,8 @@ log = logging.getLogger("qi_mcp.bridge")
 HERE = os.path.dirname(os.path.abspath(__file__))
 # Default EConnect location for the macOS development setup; on Windows QI_ECONNECT_DIR
 # (the QI client installation folder) must be given explicitly.
-DEFAULT_ECONNECT_DIR_POSIX = "/Users/lukasjezny/qi.mcp/EConnect_pack"
+# Development layout: EConnect_pack next to the server folder (set QI_ECONNECT_DIR to override).
+DEFAULT_ECONNECT_DIR_POSIX = os.path.join(os.path.dirname(os.path.dirname(HERE)), "EConnect_pack")
 
 
 def is_native_windows(platform: str | None = None) -> bool:

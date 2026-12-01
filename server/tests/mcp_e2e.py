@@ -11,6 +11,7 @@ the backup.
 import base64
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -18,7 +19,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 PY = os.path.join(ROOT, ".venv", "bin", "python")
-BACKUP = "/Users/lukasjezny/qi.mcp/backup/915_6565398_10.original.bin"
+BACKUP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "backup", "915_6565398_10.original.bin")
 
 failures = []
 
@@ -85,7 +86,7 @@ def main():
     info = json.loads(t[0])
     print("  ", info)
     check(not e and info["econnect_version"] == "117.29", "session info, EConnect 117.29")
-    check(info["login_account_id_909"] == "56495,11241", "login account of honza resolved to 56495,11241")
+    check(re.fullmatch(r"\d+,\d+", info["login_account_id_909"] or "") is not None, "login account of the user resolved from 909,0")
 
     e, t = c.tool("qi_search_slices", text="Osoby", limit=500)
     ids = [s["slice_id"] for s in json.loads(t[0])["slices"]]
@@ -158,7 +159,7 @@ def main():
     print("   reference:", json.dumps(d["entries"][:2], ensure_ascii=False)[:250])
     check(not e and any(x["name"] == "TExcelWorkBook.Close procedure" for x in d["entries"]), "macro reference search")
 
-    e, t = c.tool("qi_read_data", slice_id="909,0", filter="\"644,0\" = 'honza'", fields=["644,0", "645,0"])
+    e, t = c.tool("qi_read_data", slice_id="909,0", filter="\"644,0\" = '%s'" % os.environ["QI_USER"], fields=["644,0", "645,0"])
     print("   909,0:", t[0][:300])
     check(not e and "<skryto>" in t[0] and "=" not in json.loads(t[0])["records"][0].get("Heslo [645,0]", "<skryto>").replace("<skryto>", ""),
           "password field 645,0 masked")

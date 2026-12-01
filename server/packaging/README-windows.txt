@@ -45,3 +45,12 @@ Po přesunutí složky nebo změně hesla spusťte setup.bat znovu.
 -------------
 - „Knihovna EConnect.dll nebyla nalezena…“: složka econnect chybí nebo neleží vedle qi-mcp.exe.
 - Chyby serveru se vždy zobrazují celé a beze změny (MessageID, Main message, Detail message).
+
+AKTUALIZACE
+-----------
+Od verze 0.1.2 se aplikace aktualizuje sama. Pri kazdem spusteni (start Claude Desktop)
+zkontroluje posledni vydani na GitHubu; pokud je novejsi, stahne ho a pouzije pri dalsim
+spusteni Claude Desktop. Stav ukaze nastroj qi_session_info (polozky qi_mcp_version
+a aktualizace). Vypnuti: promenna prostredi QI_AUTO_UPDATE=0 v konfiguraci Claude Desktop.
+Starsi verze (0.1.0, 0.1.1) je potreba jednou nahradit rucne: stahnout zip a rozbalit
+pres puvodni slozku.

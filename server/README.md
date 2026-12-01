@@ -32,13 +32,13 @@ Claude Desktop ──stdio/MCP──> qi_mcp (Python, .venv)
 ## Setup
 
 ```sh
-cd /Users/lukasjezny/qi.mcp/server
+cd /cesta/k/qi.econnect.mcp/server
 bridge/build.sh                                   # only if qi-bridge.c changed
 /opt/homebrew/bin/python3.12 -m venv .venv && .venv/bin/pip install "mcp>=2.3,<3"
 ```
 
 Configuration is environment-only: `QI_SERVER`, `QI_PORT`, `QI_USER`, `QI_PASS`, optional
-`QI_ECONNECT_DIR` (default `/Users/lukasjezny/qi.mcp/EConnect_pack`), `QI_WINEPREFIX` (default `~/.wine-qi`),
+`QI_ECONNECT_DIR` (default `/cesta/k/qi.econnect.mcp/EConnect_pack`), `QI_WINEPREFIX` (default `~/.wine-qi`),
 `QI_WINE` (default `/opt/homebrew/bin/wine`), `QI_LOG_LEVEL`. The Wine variables (`WINEARCH`, `WINEDEBUG`,
 `MVK_CONFIG_LOG_LEVEL`, `WINEDLLOVERRIDES`) are set by the server itself for the bridge process. The password
 is sent to the bridge over its stdin pipe, never logged and not passed in the child's environment. Logs go
@@ -53,15 +53,15 @@ restart Claude Desktop:
 {
   "mcpServers": {
     "qi": {
-      "command": "/Users/lukasjezny/qi.mcp/server/.venv/bin/python",
-      "args": ["/Users/lukasjezny/qi.mcp/server/run_server.py"],
+      "command": "/cesta/k/qi.econnect.mcp/server/.venv/bin/python",
+      "args": ["/cesta/k/qi.econnect.mcp/server/run_server.py"],
       "env": {
-        "QI_SERVER": "dev.qi.adaptica.cz",
+        "QI_SERVER": "qi.example.cz",
         "QI_PORT": "42444",
-        "QI_USER": "honza",
+        "QI_USER": "<jméno>",
         "QI_PASS": "<heslo>",
-        "QI_ECONNECT_DIR": "/Users/lukasjezny/qi.mcp/EConnect_pack",
-        "QI_WINEPREFIX": "/Users/lukasjezny/.wine-qi",
+        "QI_ECONNECT_DIR": "/cesta/k/qi.econnect.mcp/EConnect_pack",
+        "QI_WINEPREFIX": "/Users/<vy>/.wine-qi",
         "PATH": "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
       }
     }
@@ -171,7 +171,7 @@ Behaviour worth knowing:
 ## Testing
 
 ```sh
-QI_SERVER=dev.qi.adaptica.cz QI_PORT=42444 QI_USER=honza QI_PASS=… .venv/bin/python tests/mcp_e2e.py
+QI_SERVER=qi.example.cz QI_PORT=42444 QI_USER=<jméno> QI_PASS=… .venv/bin/python tests/mcp_e2e.py
 ```
 
 Also: `tests/test_setup.py` (same env vars; temp config only) and `tests/test_platform.py` (no server).
