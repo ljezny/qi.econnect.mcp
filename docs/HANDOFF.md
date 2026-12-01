@@ -90,6 +90,19 @@ Další systémové řezy leží v rozsahu `900,0`–`954,0` (jiné s `u` = 0 do
 - Jeden formulář má víc vzhledů. Vazba formulář → vzhled je vazební třída `127,0`; existuje i „Odvození varianty“ (`37937575,10`) a „Redefinice konstrukčního prvku v odvozené variantě“ (`37937576,10`).
 - V makrojazyce není funkce na převod DFM, proto vznikl `probe/dfm.py`: bezztrátový převod binární ↔ textová podoba. Zpětný převod vyšel **bajtově přesně u 15 521 z 15 522** rozložení z vývojového serveru (zbylý záznam obsahuje jen text `nil`). Kde binární podoba používá jiné kódování, než by zvolil zapisovač Delphi, nese textová hodnota značku `!x` (popis v hlavičce souboru).
 
+### Konstrukční prvky (nutné, aby formulář fungoval)
+
+Ověřeno 1. 12. 2026 na formulářích „Drůbež“, které model navrhl přes MCP a klient je neotevřel. Vzhled (`126,0`) potřebuje v databázi konstrukční prvky:
+
+- **Prvek** = záznam vazební třídy `189233,10` (vzhled `126,0` → typ prvku `34478,10`), čte se řezem `194882,10`. Typy prvků jsou v řezu `14649,10` (údaj `36512,10` = Delphi třída: `TFDyna` = `36603,10`, `TExDBGrid` = `36647,10` …).
+- **Kořen** je prvek typu `TFDyna`; v DFM je jeho id ve vlastnosti `RootElementID` (všech 2 769 formulářů na dev serveru ji má, tiskové sestavy `TFPrinter` ne).
+- **Viditelné komponenty** se v DFM jmenují `eiv_<ic>_<u>` podle svého prvku. Datové komponenty (`TAppDataSet`, `TDataSource`, `TDSMemVars`) a tiskové (`TQR…`) prvky nemají.
+- **Včlenění** prvku pod prvek nadřazené komponenty je vazba `189234,10`, v `194882,10` připojená jako `194893,10` s pořadím `210332,10`. Řez `210306,10` (hlavní třída `189234,10`) vkládání nedovolí („Insert is not allowed on main dataset class“); včlenění se zakládá nastavením `194893,10.ic_a`/`.u_a` a `210332,10` u záznamu podřízeného prvku v `194882,10`.
+- Sloupce tabulky (`Columns` / `FieldName`) vlastní prvky nemají.
+- Vazby formulář → vzhled bez ohledu na účet ukazuje řez `653648,10`; `916,0` ukazuje jen část (u Drůbeže 1 ze 7).
+
+MCP to od verze 0.1.5 hlídá: `qi_add_form_element` zakládá prvky, `qi_save_layout` odmítne DFM formuláře, které prvkům neodpovídá, a `qi_describe_form` vypisuje prvky každého vzhledu. Kontrola prošla na 148 ze 150 náhodných skutečných formulářů; dva zbylé jsou cizí a v databázi nekonzistentní (starý editor maker bez `eiv_` jména, odkazy na neexistující prvky).
+
 ## 6. Prostředí
 
 - Mac s Apple Silicon, Wine 11 (`wine-stable` z tapu `gcenx/wine`; oficiální cask je od 1. 9. 2026 zakázaný), prefix `~/.wine-qi`, překladač `x86_64-w64-mingw32-gcc` (`brew install mingw-w64`). U `/Applications/Wine Stable.app` bylo nutné odstranit karanténní příznak.

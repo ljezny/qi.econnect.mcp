@@ -22,7 +22,7 @@ from pydantic import Field
 
 from . import dfm
 from .bridge import Bridge, BridgeDied, QIError
-from .qi import (QI, PASSWORD_FIELD, UsageError, WriteFailed, b64, dfm_from_binary, dfm_to_binary,
+from .qi import (QI, PASSWORD_FIELD, UsageError, WriteFailed, b64, dfm_from_binary, dfm_to_binary, element_problems,
                  key_filter, like, norm_id, params_text, sha256, side_filter)
 
 log = logging.getLogger("qi_mcp")
@@ -69,6 +69,22 @@ Celý systém se popisuje sám těmito systémovými řezy (stejné DSID všude)
 - 14286,10 Nápověda k makrojazyku (68466,10 název, 68468,10 popis).
 - Další systémové řezy 900–954 (názvy v 904,0): např. 925/926/945/946/949 makra na událostech objektu/atributu/
   záznamu/údaje/formuláře, 932/934 nadtřídy/podtřídy, 937/938 přístupová práva, 950/951 hlavní menu.
+
+## Formuláře a konstrukční prvky (DŮLEŽITÉ při návrhu formuláře)
+Vzhled formuláře (915,0) nestačí uložit jako DFM – klient formulář sestavuje z KONSTRUKČNÍCH PRVKŮ. Každá
+viditelná komponenta má v databázi záznam (třída 189233,10, řez 194882,10: ic_a = vzhled, ic_b = typ prvku podle
+Delphi třídy) a komponenty jsou do sebe včleněné stejně jako v DFM. Bez nich se formulář v klientovi neotevře.
+Pravidla (platí pro všechny formuláře TFDyna; tiskové sestavy TFPrinter prvky nemají):
+- kořenový prvek typu TFDyna; jeho id je v DFM vlastnost RootElementID = '<ic,u>' (hned za OldCreateOrder),
+- každá viditelná komponenta (TExDBGrid, TExDBEditWithComment, TExLabel, TExUnionButton, TExPanel,
+  TExPageControl, TExTabSheet …) se jmenuje eiv_<ic>_<u> podle svého prvku a prvek je včleněn pod prvek
+  nadřazené komponenty (u komponent přímo na formuláři pod kořen),
+- datové komponenty TAppDataSet, TDataSource, TDSMemVars prvky nemají a jmenují se libovolně (DataSet1 …);
+  TAppDataSet má DSID = řez a DSPF = id vazby formulář–řez v 910,0.
+Postup pro nový vzhled: qi_add_form_element(layout_id, "TFDyna") → RootElementID; pro každou viditelnou
+komponentu qi_add_form_element(layout_id, třída, parent_element_id = prvek rodiče, order) → dfm_name; pak DFM
+s těmito jmény ulož přes qi_save_layout. qi_save_layout vzhled bez správných prvků odmítne a vypíše, co chybí.
+Stav prvků vzhledu ukáže qi_describe_form (layouts[].elements). Zakládej jen prvky, které DFM opravdu použije.
 
 ## Filtry (parametr filter)
 SQL-like výraz nad názvy údajů v DVOJITÝCH uvozovkách: "611,0" like '%faktur%' (like nerozlišuje velikost
@@ -484,8 +500,8 @@ def qi_search_forms(text: str, search_description: bool = False, limit: Limit = 
 
 
 @mcp.tool(annotations=RO, description=(
-    "Popis formuláře: záznam v 928,0, jeho datové řezy (910,0) a vzhledy/varianty (916,0 pro přihlášený účet) "
-    "s ID vzhledu pro qi_get_layout."))
+    "Popis formuláře: záznam v 928,0, jeho datové řezy (910,0) a všechny vzhledy/varianty (vazba 127,0) s ID pro "
+    "qi_get_layout a s jejich konstrukčními prvky (elements: id, typ, Delphi třída, jméno eiv_… v DFM, nadřazený prvek)."))
 def qi_describe_form(form_id: IdArg) -> CallToolResult:
     def body(qi: QI):
         fid = norm_id(form_id, "form_id")
@@ -496,16 +512,15 @@ def qi_describe_form(form_id: IdArg) -> CallToolResult:
         _, sl, _ = qi.query("910,0", flt=side_filter(fid, "b"), fields=["ic_a", "u_a", "658,0"])
         res = {"form": form,
                "slices": [{"slice_id": f"{s['ic_a']},{s['u_a']}", "name": s["658,0"]} for s in sl]}
-        acc = qi.login_account()
-        if acc:
-            aic, au = acc.split(",")
-            _, lay, _ = qi.query("916,0", flt=side_filter(fid, "a"), params=f"1315275,10={aic}\r\n1315277,10={au}",
-                                 fields=["ic", "u", "ic_b", "u_b", "687,0", "686,0"])
-            res["layouts"] = [{"layout_id": f"{l['ic_b']},{l['u_b']}", "name": l["687,0"], "type [686,0]": l["686,0"],
-                               "link_record_127_0": f"{l['ic']},{l['u']}"} for l in lay]
-        else:
-            res["layouts"] = []
-            res["note"] = "Nepodařilo se určit přihlašovací účet v 909,0, proto nelze vypsat vzhledy přes 916,0."
+        # 653648,10 lists every form -> layout link (class 127,0) regardless of the logged-in account
+        # (916,0 shows only the links offered to that account).
+        _, lay, _ = qi.query("653648,10", flt=side_filter(fid, "a"), fields=["ic", "u", "ic_b", "u_b", "653653,10", "653654,10"])
+        res["layouts"] = []
+        for l in lay:
+            lid = f"{l['ic_b']},{l['u_b']}"
+            els, _ = qi.layout_elements(lid)
+            res["layouts"].append({"layout_id": lid, "name": l["653654,10"], "type": l["653653,10"],
+                                   "link_record_127_0": f"{l['ic']},{l['u']}", "elements": els})
         return ok(res)
     return call(body)
 
@@ -533,13 +548,28 @@ def qi_get_layout(layout_id: IdArg) -> CallToolResult:
 @mcp.tool(annotations=WRITE_IDEMPOTENT, description=(
     "Uloží vzhled formuláře z DFM textu: převede text na binární DFM a zapíše do 915,0/685,0 jako jednu "
     "transakci (při chybě DSCancel + RollbackTran, chyba serveru doslova). expected_sha256 (z qi_get_layout) "
-    "zajistí, že nepřepíšeš mezitím změněný vzhled. Vzhledy s cizím u server měnit nedovolí (MessageID 12825,0)."))
+    "zajistí, že nepřepíšeš mezitím změněný vzhled. Vzhledy s cizím u server měnit nedovolí (MessageID 12825,0). "
+    "U formulářů (TFDyna) nejdřív ověří, že DFM odpovídá konstrukčním prvkům vzhledu (RootElementID, jména "
+    "eiv_<ic>_<u>, včlenění) – jinak nic nezapíše a vypíše, co chybí (prvky zakládá qi_add_form_element)."))
 def qi_save_layout(layout_id: IdArg, dfm_text: Annotated[str, Field(description="Kompletní DFM text vzhledu.")],
-                   expected_sha256: Annotated[str | None, Field(description="sha256 aktuální binární podoby z qi_get_layout.")] = None
+                   expected_sha256: Annotated[str | None, Field(description="sha256 aktuální binární podoby z qi_get_layout.")] = None,
+                   skip_element_check: Annotated[bool, Field(description="Vypne kontrolu konstrukčních prvků. Nepoužívej, "
+                                                             "pokud uživatel výslovně nechce uložit rozpracovaný vzhled.")] = False
                    ) -> CallToolResult:
     def body(qi: QI):
         lid = norm_id(layout_id, "layout_id")
         new = dfm_to_binary(dfm_text)  # DfmError -> reported, nothing written
+        root, _ = dfm.parse_text(dfm_text)
+        if root.cls == "TFDyna" and not skip_element_check:
+            els, embeds = qi.layout_elements(lid)
+            probs = element_problems(root, els, embeds, set(qi.element_types()), qi.element_exists)
+            if probs:
+                raise UsageError(
+                    "Vzhled NEBYL uložen: DFM neodpovídá konstrukčním prvkům vzhledu, klient by formulář "
+                    "neotevřel.\n- " + "\n- ".join(probs) + "\nChybějící prvky založ nástrojem qi_add_form_element "
+                    "(kořen TFDyna → RootElementID, viditelné komponenty → jméno eiv_<ic>_<u>) a ulož znovu. Jde-li o starší "
+                    "formulář, který takto fungoval už dřív, lze kontrolu vypnout parametrem skip_element_check. "
+                    f"Stávající prvky vzhledu: {json.dumps(els, ensure_ascii=False)}")
         if expected_sha256:
             got = qi.get_layout(lid)
             if got is None:
@@ -548,6 +578,23 @@ def qi_save_layout(layout_id: IdArg, dfm_text: Annotated[str, Field(description=
                 raise UsageError(f"Vzhled {lid} se od načtení změnil (sha256 {sha256(got[2])}) – nic nebylo zapsáno.")
         r = qi.write("915,0", "update", lid, binary_values={"685,0": new})
         return ok({"result": "Vzhled uložen a transakce potvrzena.", "size_bytes": len(new), "sha256": sha256(new), **r})
+    return call(body, retry=False)
+
+
+@mcp.tool(annotations=WRITE, description=(
+    "Založí konstrukční prvek vzhledu formuláře (194882,10) a včlení ho pod nadřazený prvek. Bez prvků se "
+    "formulář v klientovi neotevře. component_class = Delphi třída komponenty z DFM (TFDyna pro kořen formuláře, "
+    "TExDBGrid, TExDBEditWithComment, TExLabel, TExUnionButton, TExPanel, TExPageControl, TExTabSheet …). "
+    "Kořen (TFDyna) se zakládá bez parent_element_id a jeho element_id patří do DFM jako RootElementID; ostatní "
+    "prvky potřebují parent_element_id (prvek nadřazené komponenty, u komponent přímo na formuláři kořen) a do DFM "
+    "se pojmenují podle vráceného dfm_name (eiv_<ic>_<u>). Datové komponenty (TAppDataSet, TDataSource, "
+    "TDSMemVars) prvky nemají. Každý zápis je samostatná transakce."))
+def qi_add_form_element(layout_id: IdArg,
+                        component_class: Annotated[str, Field(description="Delphi třída komponenty, např. TFDyna nebo TExDBGrid.")],
+                        parent_element_id: Annotated[str | None, Field(description="ic,u nadřazeného konstrukčního prvku (u kořene vynech).")] = None,
+                        order: Annotated[int, Field(description="Pořadí mezi sourozenci (0, 1, …).")] = 0) -> CallToolResult:
+    def body(qi: QI):
+        return ok(qi.add_form_element(layout_id, component_class, parent_element_id, order))
     return call(body, retry=False)
 
 

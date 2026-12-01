@@ -96,6 +96,7 @@ class QI:
         self._fields: dict[str, dict[str, FieldMeta]] = {}
         self._type_legend: dict[str, str] | None = None
         self._login: tuple[int, str | None] | None = None  # (generation, "ic,u")
+        self._element_types: dict[str, str] | None = None  # Delphi class -> element type "ic,u"
 
     # ------------------------------------------------------------ execution
     def run(self, fn, retry: bool):
@@ -465,6 +466,75 @@ class QI:
             return result
 
     # ------------------------------------------------------------ layouts
+    def element_types(self) -> dict[str, str]:
+        """Delphi class name -> construction element type id (slice 14649,10, field 36512,10)."""
+        if self._element_types is None:
+            _, rows, _ = self.query(ELEMENT_TYPES_SLICE, fields=["ic", "u", "36512,10"])
+            self._element_types = {r["36512,10"]: f"{r['ic']},{r['u']}" for r in rows if r.get("36512,10")}
+        return self._element_types
+
+    def layout_elements(self, layout_id: str) -> tuple[list[dict], dict[str, str]]:
+        """Construction elements of a layout: (rows with _id/type/class, element id -> parent element id)."""
+        layout_id = norm_id(layout_id, "layout_id")
+        names = {v: k for k, v in self.element_types().items()}
+        _, rows, _ = self.query(ELEMENTS_SLICE, flt=side_filter(layout_id, "a"))
+        out, embeds = [], {}
+        for r in rows:
+            eid, typ = f"{r['ic']},{r['u']}", f"{r['ic_b']},{r['u_b']}"
+            item = {"_id": eid, "type": typ, "class": names.get(typ, ""), "dfm_name": f"eiv_{r['ic']}_{r['u']}"}
+            if r.get(f"{EMBED}.ic_a"):
+                parent = f"{r[EMBED + '.ic_a']},{r[EMBED + '.u_a']}"
+                embeds[eid] = parent
+                item["parent"] = parent
+                item["order"] = r.get(EMBED_ORDER, "")
+            out.append(item)
+        return out, embeds
+
+    def element_exists(self, element_id: str) -> bool:
+        _, rows, _ = self.query(ELEMENTS_SLICE, flt=key_filter(element_id), fields=["ic"])
+        return bool(rows)
+
+    def add_form_element(self, layout_id: str, component_class: str, parent_element_id: str | None,
+                         order: int) -> dict:
+        """Create a construction element (and its embedding under the parent element)."""
+        layout_id = norm_id(layout_id, "layout_id")
+        types = self.element_types()
+        typ = types.get(component_class)
+        if not typ:
+            raise UsageError(f"Pro třídu {component_class!r} neexistuje typ konstrukčního prvku (14649,10, údaj "
+                             f"36512,10). Známé třídy: {', '.join(sorted(t for t in types if t))}.")
+        if not needs_element(component_class) and component_class != "TFDyna":
+            raise UsageError(f"Komponenty {component_class} (datové a tiskové) konstrukční prvek nemají.")
+        if self.get_layout(layout_id) is None:
+            raise UsageError(f"Vzhled {layout_id} v 915,0 neexistuje.")
+        elements, _ = self.layout_elements(layout_id)
+        is_root = component_class == "TFDyna"
+        if is_root:
+            existing = [e for e in elements if e["class"] == "TFDyna"]
+            if existing:
+                raise UsageError(f"Vzhled {layout_id} už kořenový prvek má: {existing[0]['_id']}.")
+        else:
+            if not parent_element_id:
+                raise UsageError("parent_element_id je povinné: id prvku nadřazené komponenty (u komponenty přímo "
+                                 "na formuláři je to kořenový prvek = RootElementID).")
+            parent_element_id = norm_id(parent_element_id, "parent_element_id")
+            if parent_element_id not in {e["_id"] for e in elements}:
+                raise UsageError(f"Prvek {parent_element_id} není konstrukční prvek vzhledu {layout_id}.")
+        lic, lu = layout_id.split(",")
+        tic, tu = typ.split(",")
+        res = self.write(ELEMENTS_SLICE, "insert", None, {"ic_a": lic, "u_a": lu, "ic_b": tic, "u_b": tu})
+        eid = res["record_id"]
+        steps = list(res["steps"])
+        if not is_root:
+            pic, pu = parent_element_id.split(",")
+            r2 = self.write(ELEMENTS_SLICE, "update", eid,
+                            {EMBED + ".ic_a": pic, EMBED + ".u_a": pu, EMBED_ORDER: str(order)})
+            steps += r2["steps"]
+        ic, u = eid.split(",")
+        return {"element_id": eid, "component_class": component_class, "type": typ,
+                "dfm_name": None if is_root else f"eiv_{ic}_{u}",
+                "parent_element_id": None if is_root else parent_element_id, "steps": steps}
+
     def get_layout(self, layout_id: str):
         layout_id = norm_id(layout_id, "layout_id")
         with self.dataset("915,0", key_filter(layout_id)) as h:
@@ -473,6 +543,65 @@ class QI:
             name, typ = self.b.get(h, "684,0"), self.b.get(h, "683,0")
             data = self.b.get_bytes(h, "685,0")
         return name, typ, data
+
+
+# ------------------------------------------------------------ form construction elements
+# Every visual component of a form layout (class 126,0) is backed by a "construction element"
+# record (class 189233,10 = relation layout 126,0 -> element type 34478,10, slice 194882,10).
+# The form itself is the root element (type TFDyna); its id is the DFM property RootElementID.
+# A component is named eiv_<ic>_<u> after its element, and each element is embedded under the
+# element of its parent component (relation 189234,10, joined in 194882,10 as 194893,10;
+# order in 210332,10). Data components (TAppDataSet, TDataSource, TDSMemVars) and print
+# (QuickReport) components have no elements. Verified on all form layouts of the dev server.
+ELEMENTS_SLICE = "194882,10"
+ELEMENT_TYPES_SLICE = "14649,10"
+EMBED = "194893,10"          # joined embedding relation 189234,10 in ELEMENTS_SLICE
+EMBED_ORDER = "210332,10"
+NO_ELEMENT_CLASSES = {"TAppDataSet", "TDataSource", "TDSMemVars"}
+EIV_RE = re.compile(r"eiv_(\d+)_(\d+)")
+
+
+def needs_element(cls: str, known_types=None) -> bool:
+    """Visual form components need an element; helper objects of other components (chart series,
+    tools …) are not element types at all, so only classes listed in 14649,10 count."""
+    if cls in NO_ELEMENT_CLASSES or cls.startswith(("TQR", "TExQR", "TQuickRep")):
+        return False
+    return known_types is None or cls in known_types
+
+
+def element_problems(root, elements: list[dict], embeds: dict[str, str], known_types=None,
+                     exists_elsewhere=None) -> list[str]:
+    """Check a parsed TFDyna layout against its construction elements.
+    elements: rows of ELEMENTS_SLICE for the layout (with keys); embeds: element id -> parent id."""
+    probs = []
+    by_id = {e["_id"]: e for e in elements}
+    root_id = next((v.value for n, v in root.props if n == "RootElementID"), None)
+    if not root_id:
+        probs.append("chybí vlastnost RootElementID (id kořenového konstrukčního prvku typu TFDyna)")
+    elif root_id not in by_id and not (exists_elsewhere and exists_elsewhere(root_id)):
+        probs.append(f"RootElementID = '{root_id}' není konstrukční prvek tohoto vzhledu")
+
+    def walk(obj, parent_eid):
+        for ch in obj.children:
+            eid = parent_eid
+            if needs_element(ch.cls, known_types):
+                m = EIV_RE.fullmatch(ch.name)
+                if not m:
+                    probs.append(f"prvek {ch.name}: {ch.cls} nemá jméno eiv_<ic>_<u> podle svého konstrukčního prvku")
+                else:
+                    eid = f"{m.group(1)},{m.group(2)}"
+                    if eid not in by_id:
+                        # Derived variants reuse the elements of their base layout.
+                        if not (exists_elsewhere and exists_elsewhere(eid)):
+                            probs.append(f"prvek {ch.name}: konstrukční prvek {eid} u tohoto vzhledu neexistuje")
+                    elif parent_eid and embeds.get(eid) != parent_eid:
+                        probs.append(f"prvek {ch.name}: konstrukční prvek {eid} není včleněn pod {parent_eid} "
+                                     f"(je pod {embeds.get(eid) or 'ničím'})")
+            walk(ch, eid)
+
+    # Embedding is checked only for elements of this layout (base-layout elements are not loaded).
+    walk(root, root_id if root_id in by_id else None)
+    return probs
 
 
 class WriteFailed(Exception):
