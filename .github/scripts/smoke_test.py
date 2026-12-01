@@ -8,6 +8,10 @@ import os
 import subprocess
 import sys
 
+# The runner console is cp1252; the server logs Czech text.
+for _stream in (sys.stdout, sys.stderr):
+    _stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+
 release = os.path.abspath(sys.argv[1])
 econnect = os.path.join(release, "econnect")
 bridge = os.path.abspath(os.path.join("server", "bridge", "qi-bridge.exe"))
