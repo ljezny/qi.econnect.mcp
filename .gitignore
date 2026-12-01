@@ -1,0 +1,19 @@
+# Vendor binaries and configuration (QI Group) - not ours to publish; Client.ini holds FTP credentials
+Client.exe
+EConnect_pack/
+*.dll
+
+# Vendor documentation export
+*.pdf
+
+# Data pulled from the QI database
+backup/
+
+# Build outputs and local environments
+*.exe
+__pycache__/
+.venv/
+.DS_Store
+
+# Secrets
+.env
