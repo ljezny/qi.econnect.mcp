@@ -74,7 +74,7 @@ restart Claude Desktop:
 `python run_server.py --setup` (or `qi-mcp.exe --setup`) asks in Czech for server address, port (default
 42444), user name and password (hidden), verifies the login by starting the bridge (prints the EConnect
 version and the login account, or the verbatim error with an offer to re-enter), then merges an
-`mcpServers.qi` entry into the Claude Desktop config (Windows `%APPDATA%\Claude\claude_desktop_config.json`,
+`mcpServers.qi` entry into the Claude Desktop config (Windows: `%LOCALAPPDATA%\Claude-Data\claude_<id>\claude_desktop_config.json` for the packaged/Store app when that folder exists, otherwise `%APPDATA%\Claude\claude_desktop_config.json`;
 macOS `~/Library/Application Support/Claude/claude_desktop_config.json`). All other content is preserved,
 a timestamped backup (`….json.backup-YYYYmmdd-HHMMSS`) is made first, missing folders/files are created, and an
 invalid JSON file is refused untouched. The entry's command is the running exe (frozen) or this venv's python +

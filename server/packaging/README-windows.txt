@@ -26,14 +26,14 @@ Instalace
 2. Spusťte setup.bat a zadejte adresu serveru, port, uživatelské jméno a heslo.
    Nastavení ověří přihlášení. Při chybě vypíše přesnou zprávu serveru a nabídne nové zadání.
 3. Po úspěšném ověření se server zapíše do konfigurace Claude Desktop
-   (%APPDATA%\Claude\claude_desktop_config.json). Ostatní nastavení zůstanou zachována
+   (claude_desktop_config.json). Ostatní nastavení zůstanou zachována
    a původní soubor se zálohuje (…json.backup-DATUM-ČAS).
 4. Claude Desktop úplně ukončete (i z ikony v systémové liště) a spusťte znovu.
    V nástrojích by se měl objevit server „qi“.
 
 Bezpečnost
 ----------
-Heslo je uloženo jako PROSTÝ TEXT v souboru %APPDATA%\Claude\claude_desktop_config.json
+Heslo je uloženo jako PROSTÝ TEXT v souboru claude_desktop_config.json
 (v položce mcpServers.qi.env.QI_PASS). Používejte účet s přiměřenými právy.
 Server nikdy nevrací hesla uživatelů QI (údaje „Heslo“ se zobrazují jako <skryto>).
 
@@ -54,3 +54,13 @@ spusteni Claude Desktop. Stav ukaze nastroj qi_session_info (polozky qi_mcp_vers
 a aktualizace). Vypnuti: promenna prostredi QI_AUTO_UPDATE=0 v konfiguraci Claude Desktop.
 Starsi verze (0.1.0, 0.1.1) je potreba jednou nahradit rucne: stahnout zip a rozbalit
 pres puvodni slozku.
+
+KDE JE KONFIGURACE CLAUDE DESKTOP
+---------------------------------
+Pruvodce si misto najde sam a vypise ho:
+ - Claude z Microsoft Store / noveho instalatoru: %LOCALAPPDATA%\Claude-Data\claude_<id>\
+ - klasicka instalace: %APPDATA%\Claude\
+Pruvodce spoustejte pri ZAVRENEM Claude Desktop (ukoncit i z ikony u hodin) - bezici
+aplikace si konfiguraci prubezne prepisuje. Kdyby se server qi presto neobjevil, otevrete
+v Claude Desktop Settings > Developer > Edit Config a spustte:
+   qi-mcp.exe --setup --config-path "<cesta k otevrenemu souboru>"

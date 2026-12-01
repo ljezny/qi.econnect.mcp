@@ -14,7 +14,7 @@ V aplikaci Claude Desktop má běžet MCP server `qi` a odpovídat na dotazy do 
   - `setup.bat` – spustí `qi-mcp.exe --setup`
   - `README-windows.txt`
 - Uživatel spustil `setup.bat`, zadal adresu serveru, port, jméno a heslo.
-- Průvodce zapisuje položku `mcpServers.qi` do `%APPDATA%\Claude\claude_desktop_config.json`.
+- Průvodce do verze 0.1.2 zapisoval položku `mcpServers.qi` vždy do `%APPDATA%\Claude\claude_desktop_config.json`; od 0.1.3 hledá nejdřív složku balíčkové instalace (viz níže).
 - **Příznak:** po restartu Claude Desktop na dotaz do QI odpoví, že MCP není dostupný.
 
 Kam uživatel balíček rozbalil, nevíš – najdi `qi-mcp.exe` (zeptej se, nebo hledej na disku).
@@ -24,7 +24,8 @@ Kam uživatel balíček rozbalil, nevíš – najdi `qi-mcp.exe` (zeptej se, neb
 Claude Desktop čte konfiguraci z jiného souboru, než kam průvodce zapsal. Instalace z Microsoft Store / nového instalátoru (balíček MSIX) má data jinde:
 
 - klasická instalace: `%APPDATA%\Claude\claude_desktop_config.json`
-- MSIX: `%LOCALAPPDATA%\Packages\Claude_<id>\LocalCache\Roaming\Claude\claude_desktop_config.json`
+- MSIX (ověřeno na prvním nasazení): `%LOCALAPPDATA%\Claude-Data\claude_<id>\claude_desktop_config.json`
+- MSIX, starší uváděné umístění (na prvním nasazení tam soubor nebyl): `%LOCALAPPDATA%\Packages\Claude_<id>\LocalCache\Roaming\Claude\claude_desktop_config.json`
 
 Ověř to, nepředpokládej. Jiné možné příčiny jsou v tabulce níže.
 

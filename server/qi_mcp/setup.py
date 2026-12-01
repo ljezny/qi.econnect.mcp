@@ -17,6 +17,8 @@ import logging
 import os
 import shutil
 import sys
+import glob
+import subprocess
 import tempfile
 
 from .bridge import Bridge, QIError, app_dir, default_econnect_dir
@@ -25,13 +27,44 @@ from .qi import QI
 DEFAULT_PORT = "42444"
 
 
-def claude_config_path() -> str:
-    if sys.platform == "win32":
-        base = os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Roaming")
-        return os.path.join(base, "Claude", "claude_desktop_config.json")
-    if sys.platform == "darwin":
-        return os.path.expanduser("~/Library/Application Support/Claude/claude_desktop_config.json")
-    return os.path.expanduser("~/.config/Claude/claude_desktop_config.json")
+CONFIG_NAME = "claude_desktop_config.json"
+
+
+def claude_config_paths(platform: str | None = None, environ=None) -> list[str]:
+    """Config files Claude Desktop reads on this machine, most specific first.
+
+    Windows has two install kinds. The packaged (MSIX / Store) app keeps its data under
+    %LOCALAPPDATA%\\Claude-Data\\claude_<id>\\ and ignores %APPDATA%\\Claude\\, which is what
+    the classic installer uses. When a packaged data folder exists it is the one to write;
+    the classic location is used only when no packaged folder is found."""
+    platform, environ = platform or sys.platform, os.environ if environ is None else environ
+    home = os.path.expanduser("~")
+    if platform == "win32":
+        local = environ.get("LOCALAPPDATA") or os.path.join(home, "AppData", "Local")
+        packaged = sorted(glob.glob(os.path.join(local, "Claude-Data", "claude_*")))
+        packaged += sorted(glob.glob(os.path.join(local, "Packages", "Claude_*", "LocalCache", "Roaming", "Claude")))
+        found = [os.path.join(d, CONFIG_NAME) for d in packaged if os.path.isdir(d)]
+        if found:
+            return found
+        base = environ.get("APPDATA") or os.path.join(home, "AppData", "Roaming")
+        return [os.path.join(base, "Claude", CONFIG_NAME)]
+    if platform == "darwin":
+        return [os.path.join(home, "Library", "Application Support", "Claude", CONFIG_NAME)]
+    return [os.path.join(home, ".config", "Claude", CONFIG_NAME)]
+
+
+def claude_is_running() -> bool:
+    """Best effort: is the Claude Desktop app running? (It rewrites its config while open.)"""
+    try:
+        if sys.platform == "win32":
+            out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq Claude.exe", "/FO", "CSV", "/NH"],
+                                 capture_output=True, timeout=15).stdout.decode("utf-8", "replace")
+            return "claude.exe" in out.lower()
+        if sys.platform == "darwin":
+            return subprocess.run(["pgrep", "-x", "Claude"], capture_output=True, timeout=15).returncode == 0
+    except Exception:
+        pass
+    return False
 
 
 def server_command() -> tuple[str, list[str]]:
@@ -166,15 +199,29 @@ def run(argv: list[str]) -> int:
         if input("\nZadat údaje znovu? [a/n]: ").strip().lower() not in ("a", "ano", "y", "yes"):
             return 2
 
-    path = a.config_path or claude_config_path()
+    paths = [a.config_path] if a.config_path else claude_config_paths()
+    # Claude Desktop rewrites its config while running, so an entry written now could be lost.
+    while not a.config_path and claude_is_running():
+        print("\nPOZOR: Claude Desktop právě běží. Běžící aplikace si konfigurační soubor sama přepisuje,"
+              "\ntakže by zapsané nastavení mohla zahodit. Ukončete ji úplně (i z ikony v systémové liště).")
+        if not interactive:
+            print("Pokračuji i tak (neinteraktivní režim) – po zápisu Claude Desktop ukončete a spusťte znovu.")
+            break
+        if input("Po ukončení stiskněte Enter (nebo napište p pro pokračování i tak): ").strip().lower() == "p":
+            break
     entry = build_entry(server, port, user, password, a.econnect_dir)
-    backup = write_config(path, entry)
     shown = json.loads(json.dumps(entry))
     shown["env"]["QI_PASS"] = "********"
-    print(f"\nZapsáno do {path} (položka mcpServers.qi; ostatní obsah zachován):")
+    for path in paths:
+        backup = write_config(path, entry)
+        print(f"\nZapsáno do {path} (položka mcpServers.qi; ostatní obsah zachován).")
+        if backup:
+            print(f"Záloha původního souboru: {backup}")
+    print("\nZapsaná položka:")
     print(json.dumps({"qi": shown}, ensure_ascii=False, indent=2))
-    if backup:
-        print(f"Záloha původního souboru: {backup}")
+    if not a.config_path and sys.platform == "win32":
+        print("Kdyby se server qi v Claude Desktop neobjevil (Settings → Developer), otevřete tamtéž"
+              "\n\"Edit Config\" a spusťte průvodce znovu s parametrem --config-path \"<cesta k tomu souboru>\".")
     print("Pozn.: heslo je v tomto souboru uloženo jako prostý text.")
     print("\nHotovo. Claude Desktop úplně ukončete (i z ikony v systémové liště / menu) a spusťte znovu.")
     return 0
