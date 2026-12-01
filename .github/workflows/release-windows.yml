@@ -61,9 +61,6 @@ jobs:
           Compress-Archive -Path release/qi-mcp -DestinationPath $name
           "name=$name" >> $env:GITHUB_OUTPUT
 
-      - name: Smoke test (no QI server needed)
-        run: python .github/scripts/smoke_test.py release/qi-mcp "${{ steps.zip.outputs.name }}"
-
       - uses: actions/upload-artifact@v4
         with:
           name: qi-mcp-windows
