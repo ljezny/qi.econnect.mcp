@@ -93,7 +93,7 @@ Další systémové řezy leží v rozsahu `900,0`–`954,0` (jiné s `u` = 0 do
 
 - Mac s Apple Silicon, Wine 11 (`wine-stable` z tapu `gcenx/wine`; oficiální cask je od 1. 9. 2026 zakázaný), prefix `~/.wine-qi`, překladač `x86_64-w64-mingw32-gcc` (`brew install mingw-w64`). U `/Applications/Wine Stable.app` bylo nutné odstranit karanténní příznak.
 - Spouštět s `WINEPREFIX=$HOME/.wine-qi WINEARCH=win64 WINEDEBUG=-all MVK_CONFIG_LOG_LEVEL=0 WINEDLLOVERRIDES="mscoree,mshtml="` a pracovním adresářem `EConnect_pack/`. Cesty pro Wine jako `Z:/Users/…`.
-- `EConnect_pack/` (DLL 117.2.9.0 + OpenSSL) a `Client.exe` nejsou v repozitáři; dodává je QI Group. `Client.ini` obsahuje přihlašovací údaje k FTP.
+- Knihovny eConnectu 117.2.9.0 + OpenSSL jsou ve `vendor/econnect/` (kvůli sestavení vydání). `Client.exe` a `Client.ini` (obsahuje přihlašovací údaje k FTP) v repozitáři nejsou; lokálně jsou v `EConnect_pack/`.
 - Vývojový aplikační server je dostupný jen z firemní sítě Adapticy, port 42444 (verze 117.29). Na portu 33444 běží jiný server (117.2). Přihlašovací údaje se předávají proměnnými `QI_USER` a `QI_PASS`; v repozitáři nejsou.
 - Pro zákazníky se počítá s během na Windows vedle aplikačního serveru. Dočasný Windows virtuál: 10.11.18.44 (RDP; SSH se zřizovalo).
 
@@ -129,13 +129,19 @@ Sestavení: `x86_64-w64-mingw32-gcc -O1 -municode -o X.exe X.c` (`dump.c` a `put
 
 ## 10. MCP server (`server/`)
 
-Ve stavbě k okamžiku psaní tohoto dokumentu; do repozitáře přibude po dokončení a kontrole. Zadání:
+Hotový a otestovaný na Macu proti vývojovému serveru; podrobnosti a seznam nástrojů v `server/README.md`.
 
-- Lokální MCP server pro Claude Desktop (stdio), Python + oficiální SDK, ve venv.
-- Jeden trvale běžící pracovní proces `qi-bridge.exe` (C, pod Wine) drží jediné spojení eConnectu a nabízí nízkoúrovňové operace; volání jdou za sebou.
-- Nástroje: hledání a popis tříd, řezů (včetně parametrů) a formulářů, čtení dat z libovolného řezu, vzhledy formulářů jako text DFM (čtení i uložení), makra (hledání, čtení, úprava, spuštění), nápověda k makrojazyku, obecný zápis záznamů.
-- Konfigurace jen proměnnými prostředí (`QI_SERVER`, `QI_PORT`, `QI_USER`, `QI_PASS`).
-- Úspěšná cesta zápisu zůstane při stavbě neotestovaná (na vývojovém serveru se nesmělo nic zakládat ani měnit).
+- Lokální MCP server pro Claude Desktop (stdio), Python + oficiální SDK. Jeden trvale běžící pracovní proces `qi-bridge.exe` (C) drží jediné spojení eConnectu; na Macu běží pod Wine, na Windows nativně.
+- 21 nástrojů: hledání a popis tříd, řezů (včetně parametrů a výčtů) a formulářů, čtení dat z libovolného řezu, vzhledy formulářů jako text DFM (čtení i uložení), makra (hledání, čtení, uložení, spuštění), nápověda k makrojazyku, vložení / úprava / smazání záznamu.
+- Chyby serveru jdou do výsledku nástroje celé, s výpisem provedených kroků a úklidu (`DSCancel`, `RollbackTran`).
+- Údaje s hesly (`645,0` a všechny s názvem začínajícím „Heslo“) se nevracejí ani nezapisují.
+- Konfigurace proměnnými prostředí (`QI_SERVER`, `QI_PORT`, `QI_USER`, `QI_PASS`); `--setup` je průvodce, který ověří přihlášení a zapíše záznam do konfigurace Claude Desktop.
+- Testy: `server/tests/mcp_e2e.py` (29 kontrol přes skutečný MCP protokol), `test_setup.py`, `test_platform.py`.
+- **Neověřeno:** úspěšná cesta všech zápisových nástrojů (na vývojovém serveru se nic nezakládalo ani neměnilo) a nativní běh na Windows proti aplikačnímu serveru.
+
+### Vydání pro Windows
+
+Workflow `.github/workflows/release-windows.yml` po pushnutí tagu `v*` sestaví na Windows `qi-mcp.exe`, přibalí knihovny z `vendor/econnect/` (EConnect 117.29), `setup.bat` a návod a zveřejní zip jako vydání. Součástí je kontrola bez QI serveru: načtení `EConnect.dll` na Windows a MCP handshake zabaleného exe. Pro jinou verzi QI je potřeba vyměnit obsah `vendor/econnect/`.
 
 ## 11. Doporučené další kroky
 

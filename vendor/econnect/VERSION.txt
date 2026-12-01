@@ -1,0 +1,2 @@
+EConnect 117.2.9.0 (hlásí se jako 117.29), 64bit. Zdroj: instalace klienta QI od QI Group.
+Knihovna musí odpovídat verzi aplikačního serveru QI.

@@ -2,6 +2,8 @@
 Client.exe
 EConnect_pack/
 *.dll
+# ...except the EConnect runtime bundled into the Windows release (private repository)
+!vendor/econnect/*.dll
 
 # Vendor documentation export
 *.pdf
@@ -17,3 +19,10 @@ __pycache__/
 
 # Secrets
 .env
+
+# Test logs contain data read from the QI database
+server/tests/*.log
+server/dist/
+server/build/
+server/release/
+server/.venv-win/

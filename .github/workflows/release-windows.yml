@@ -1,0 +1,73 @@
+name: Windows release
+
+# Builds the complete Windows package (qi-mcp.exe + EConnect runtime + setup) and
+# publishes it as a GitHub release when a tag like v0.1.0 is pushed.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Compile the EConnect worker (qi-bridge.exe)
+        run: |
+          gcc --version | head -1
+          # -static: no dependency on MinGW runtime DLLs on the user's machine
+          gcc -O2 -Wall -static -municode -o server/bridge/qi-bridge.exe server/bridge/qi-bridge.c
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r server/requirements.txt pyinstaller
+
+      - name: Build qi-mcp.exe
+        working-directory: server
+        run: pyinstaller --noconfirm packaging/qi-mcp.spec
+
+      - name: Assemble the release folder
+        run: |
+          mkdir -p release/qi-mcp/econnect
+          cp server/dist/qi-mcp.exe release/qi-mcp/
+          cp vendor/econnect/*.dll vendor/econnect/VERSION.txt release/qi-mcp/econnect/
+          cp server/packaging/setup.bat release/qi-mcp/
+          cp server/packaging/README-windows.txt release/qi-mcp/
+          ls -la release/qi-mcp release/qi-mcp/econnect
+
+      - name: Smoke test (no QI server needed)
+        run: python .github/scripts/smoke_test.py release/qi-mcp
+
+      - name: Zip
+        id: zip
+        shell: pwsh
+        run: |
+          $name = if ($env:GITHUB_REF_TYPE -eq "tag") { "qi-mcp-windows-$($env:GITHUB_REF_NAME).zip" } else { "qi-mcp-windows-$($env:GITHUB_SHA.Substring(0,7)).zip" }
+          Compress-Archive -Path release/qi-mcp -DestinationPath $name
+          "name=$name" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qi-mcp-windows
+          path: ${{ steps.zip.outputs.name }}
+
+      - name: Publish release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "${{ steps.zip.outputs.name }}" \
+            --title "QI MCP $GITHUB_REF_NAME (Windows)" \
+            --notes-file server/packaging/README-windows.txt

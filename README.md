@@ -5,6 +5,8 @@ MCP konektor pro informační systém QI postavený nad knihovnou `EConnect.dll`
 Stav, zjištění a další kroky jsou v [`docs/HANDOFF.md`](docs/HANDOFF.md).
 
 - `probe/` – průzkumné nástroje, kterými byla zjištění ověřena (C pro Wine/Windows, Python).
-- `server/` – MCP server pro Claude Desktop (ve stavbě, viz handoff).
+- `server/` – MCP server pro Claude Desktop (Mac přes Wine, Windows nativně), viz `server/README.md`.
+- `vendor/econnect/` – knihovny eConnectu přibalované do vydání pro Windows.
+- `.github/workflows/release-windows.yml` – sestavení vydání pro Windows po pushnutí tagu `v*`.
 
-Binárky QI (`EConnect.dll`, `Client.exe`), dokumentace výrobce a přihlašovací údaje v repozitáři nejsou.
+`Client.exe`, dokumentace výrobce a přihlašovací údaje v repozitáři nejsou.
