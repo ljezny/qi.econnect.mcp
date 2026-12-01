@@ -269,6 +269,21 @@ static void reply_ok(void) {
     buf_str(&resp, "OK");
 }
 
+// True when every byte value survives ANSI code page -> UTF-16 -> ANSI code page unchanged
+// (single-byte code pages such as 1250/1252 do; UTF-8 or double-byte ones do not).
+static int acp_roundtrips(void) {
+    static int cached = -1;
+    if (cached < 0) {
+        char in[256], out[256];
+        wchar_t w[256];
+        for (int i = 0; i < 256; i++) in[i] = (char)i;
+        cached = MultiByteToWideChar(CP_ACP, 0, in, 256, w, 256) == 256 &&
+                 WideCharToMultiByte(CP_ACP, 0, w, 256, out, 256, NULL, NULL) == 256 &&
+                 memcmp(in, out, 256) == 0;
+    }
+    return cached;
+}
+
 // ------------------------------------------------------------------ request parsing
 #define MAXARGS 16
 typedef struct {
@@ -583,10 +598,30 @@ static void dispatch(const char *cmd) {
         }
         reply_ok();
     } else if (!strcmp(cmd, "SETB")) {
-        // SETB <h> <field> <bytes>  -> raw bytes via the A variant
+        // SETB <h> <field> <bytes>
+        // DSSetFieldANSIValueA is unusable for binary data: it cuts the value at the first NUL
+        // byte and the rest of the declared size is filled with whatever follows in memory.
+        // What works (verified byte-exact, NUL bytes included): the Unicode variant, with each
+        // byte decoded through the process ANSI code page - the library converts it back.
         if (!want(3)) return;
-        if (pDSSetFieldANSIValueA(HANDLE_ARG(0), to_ansi(W(1)), args[2].data, (int)args[2].len) == -1) {
-            reply_error("DSSetFieldANSIValueA");
+        if (!acp_roundtrips()) {
+            reply_proto_error("binary write refused: the process ANSI code page does not map all 256 byte values one-to-one, so the bytes would be altered");
+            return;
+        }
+        int n = (int)args[2].len;
+        wchar_t *w = malloc(((size_t)n + 1) * sizeof(wchar_t));
+        if (!w) die("out of memory");
+        int wn = n ? MultiByteToWideChar(CP_ACP, 0, args[2].data, n, w, n) : 0;
+        if (wn != n) {
+            free(w);
+            reply_proto_error("binary write refused: ANSI code page conversion changed the length");
+            return;
+        }
+        w[n] = 0;
+        int r = pDSSetFieldANSIValueW(HANDLE_ARG(0), W(1), w, n);
+        free(w);
+        if (r == -1) {
+            reply_error("DSSetFieldANSIValue (binary)");
             return;
         }
         reply_ok();

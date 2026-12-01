@@ -171,11 +171,13 @@ def main():
     print("   bad filter error:\n" + t[0])
     check(e and "Unknown identifier" in t[0] and "Detail message" in t[0], "bad filter -> verbatim SQLParse error")
 
-    # The only write: saving a foreign layout must be refused with MessageID 12825,0.
+    # Saving the identical bytes changes nothing, so the server accepts it even for a foreign
+    # record (with the old byte-corrupting write this used to be refused as a modification).
     e, t = c.tool("qi_save_layout", layout_id="6565398,10", dfm_text=text, expected_sha256=original_sha)
     print("   save unchanged layout ->\n" + t[0])
-    check(e and "12825,0" in t[0] and "Nemáte právo pracovat se záznamem, který vznikl v databázi s číslem licence" in t[0],
-          "unchanged layout save refused with full 12825,0 text (Czech diacritics intact)")
+    check(not e and json.loads(t[0]).get("sha256") == original_sha
+          and "kontrolní čtení binárních údajů před CommitTran" in json.loads(t[0]).get("steps", []),
+          "unchanged layout save is a verified no-op (read back before commit)")
     changed = text.replace("  Caption = 'Osoby'", "  Caption = 'Osoby MCP test'", 1)
     e, t2 = c.tool("qi_save_layout", layout_id="6565398,10", dfm_text=changed)
     print("   save changed-caption layout ->\n" + t2[0])

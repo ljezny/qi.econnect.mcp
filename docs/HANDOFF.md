@@ -27,7 +27,8 @@ Adaptica chce pro své zákazníky MCP konektor k IS QI. Zadání se během dne 
 | Handle řezu | Na x64 64bitový. `CreateDS` vrací -1 nebo 0 při chybě. |
 | Chyby | Návratová hodnota -1, potom `GetLastErr` a `GetLastErrText`. |
 | Řetězce | Varianty bez přípony a `W` jsou UTF-16, `A` jsou bajty. Funkce vracejí délku a buffer **neukončují nulou**. `BufSize = 0` vrátí potřebnou velikost. |
-| Binární údaje | Číst a zapisovat variantami `A` jako bajty (ověřeno na DFM). Textové varianty je poškodí. |
+| Binární údaje – čtení | Variantou `A` (`DSGetFieldANSIValueA`) jako bajty; ověřeno na 15 522 DFM. |
+| Binární údaje – zápis | **`DSSetFieldANSIValueA` je nepoužitelná:** hodnotu usekne na prvním nulovém bajtu a zbytek délky doplní obsahem paměti. Funguje unicode varianta, když se každý bajt převede přes ANSI kódovou stránku procesu (`MultiByteToWideChar(CP_ACP)`); ověřeno bajtově přesně do 100 kB. Od zhruba 150 kB se zápis chová nespolehlivě (příčina neznámá), server proto větší hodnoty odmítá a před potvrzením transakce čte data zpět. Záložní cesta: makro se `SetDBAtrBinValue`. |
 | Transakce | Neukončený `StartTran` zamyká data až do odpojení. Zápis vždy jako uzavřená jednotka s `DSCancel`/`RollbackTran` při chybě. |
 | `DSEOF` | Vrací 1 už na posledním řádku. Iterovat podle počtu záznamů. |
 | Nedokumentované exporty | `GetEconnectVersion(buf, size)` (vrací např. `117.29`), `CallMacroClient`. |
@@ -114,7 +115,7 @@ Sestavení: `x86_64-w64-mingw32-gcc -O1 -municode -o X.exe X.c` (`dump.c` a `put
 
 ## 8. Co se nepovedlo a co není ověřené
 
-- **Zápis zatím neprošel ani jednou.** Jediný pokus (změna titulku ve vzhledu `6565398,10` formuláře Osoby) server odmítl, protože záznam vznikl v databázi 10. Nalezení záznamu, `DSEdit` i nastavení hodnoty prošly, odmítl až `DSPost`. Vzhled zůstal beze změny (ověřeno porovnáním se zálohou).
+- **Zápis:** vlastní záznamy uživatelé přes MCP úspěšně zakládali a měnili (1. 12. 2026); systematicky otestovaný je jen binární zápis v transakci, která se vždy vrací (`server/tests/test_binary_write.py`). Původní poznámka z průzkumu: zápis do cizího záznamu neprošel. Jediný pokus (změna titulku ve vzhledu `6565398,10` formuláře Osoby) server odmítl, protože záznam vznikl v databázi 10. Nalezení záznamu, `DSEdit` i nastavení hodnoty prošly, odmítl až `DSPost`. Vzhled zůstal beze změny (ověřeno porovnáním se zálohou).
 - **Vlastní varianta cizího formuláře:** nevíme, jak se zakládá. V datech jsou stopy obou možností: nový vzhled (`126,0` + vazba `127,0`) u téhož formuláře i kopie celé programové funkce.
 - **Výčtové hodnoty** v datech (např. „Stav dokladu = 1“) se zatím nepřekládají na text; chybí propojení údaje řezu na atribut třídy.
 - **Globální konstanty makrojazyka** (`Login`, `User`) přes eConnect přímo nejdou; účet se dohledává v `909,0`. Makro přes `CallMacroAS` nebylo zkoušeno.

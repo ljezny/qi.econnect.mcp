@@ -29,6 +29,10 @@ TYPE_BINARY = "6"
 TYPE_RICH = "13"
 
 
+# Largest binary value written through EConnect; verified byte-exact up to this size, flaky above ~150 kB.
+MAX_BINARY_WRITE = 100 * 1024
+
+
 class UsageError(Exception):
     """A problem with the tool arguments, detected before anything was sent to QI."""
 
@@ -354,6 +358,12 @@ class QI:
         for f in list(values) + list(binary_values):
             if f == PASSWORD_FIELD:
                 raise UsageError(f"Zápis do údaje {PASSWORD_FIELD} (heslo) není povolen.")
+        for f, v in binary_values.items():
+            if len(v) > MAX_BINARY_WRITE:
+                raise UsageError(
+                    f"Binární hodnota údaje {f} má {len(v)} B. Zápis binárních dat přes EConnect je ověřený "
+                    f"jen do {MAX_BINARY_WRITE} B; u větších hodnot se choval nespolehlivě, proto ho server "
+                    "odmítá. Nic nebylo zapsáno. Větší hodnotu ulož makrem (SetDBAtrBinValue).")
         if mode in ("update", "delete"):
             rec_id = norm_id(rec_id, "record_id")
         steps: list[str] = []
@@ -393,10 +403,28 @@ class QI:
                         steps.append(f"DSSetFieldANSIValue({f})")
                     for f, v in binary_values.items():
                         self.b.set_bytes(h, f, v)
-                        steps.append(f"DSSetFieldANSIValueA({f}, {len(v)} B)")
+                        steps.append(f"DSSetFieldANSIValue({f}, binárně {len(v)} B)")
                     self.b.ds("POST", h)
                     steps.append("DSPost")
                     new_id = f"{self.b.get(h, 'ic')},{self.b.get(h, 'u')}" if "ic" in fl else rec_id
+                    if binary_values:
+                        # Binary data must be proven intact BEFORE the commit: read it back from the
+                        # server through a second data set, still inside the transaction.
+                        bad = []
+                        with self.dataset(dsid, key_filter(new_id), None, params) as h2:
+                            found = self.b.goto(h2, new_id)
+                            for f, v in binary_values.items():
+                                got = self.b.get_bytes(h2, f) if found else None
+                                if got != v:
+                                    bad.append(f"{f} (zapsáno {len(v)} B, přečteno "
+                                               f"{'záznam nenalezen' if got is None else str(len(got)) + ' B'})")
+                        steps.append("kontrolní čtení binárních údajů před CommitTran")
+                        if bad:
+                            self.b.call("ROLLBACK")
+                            in_tran = False
+                            raise UsageError(
+                                "Binární data po uložení neodpovídají zapsaným – transakce byla vrácena "
+                                "(RollbackTran), nic nebylo uloženo. Údaje: " + "; ".join(bad))
                 else:
                     self.b.ds("DELETE", h)
                     steps.append("DSDelete")
