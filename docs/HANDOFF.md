@@ -103,6 +103,14 @@ Ověřeno 1. 12. 2026 na formulářích „Drůbež“, které model navrhl pře
 
 MCP to od verze 0.1.5 hlídá: `qi_add_form_element` zakládá prvky, `qi_save_layout` odmítne DFM formuláře, které prvkům neodpovídá, a `qi_describe_form` vypisuje prvky každého vzhledu. Kontrola prošla na 148 ze 150 náhodných skutečných formulářů; dva zbylé jsou cizí a v databázi nekonzistentní (starý editor maker bez `eiv_` jména, odkazy na neexistující prvky).
 
+### Makra datových řezů (NOMACROS)
+
+Ověřeno 1. 12. 2026: eConnect otevírá datové řezy s parametrem `NOMACROS = 1`, takže makra navázaná na řez (`945,0` makra záznamu, `946,0` makra údaje …) se při zápisu **nespouštějí**. Formulář vložený do `928,0` pak nedostane to, co mu v klientovi doplní systémové makro „(0) Napojení nové programové funkce“ (`16061,10`, po uložení): kořenovou vazbu `110,0` na řez `900,0`, zařazení do stromu programových funkcí (`112,0` pod `825855,10`), základní profil (`2126,0` → `2500,0`) a spřaženou tiskovou sestavu (`286039,10`). Klient pak hlásí `SQLParse: Right side of "=" operator expected` u řezu `6312997,10`.
+
+- MCP od verze 0.1.6 nastavuje `NOMACROS = 0` (vypnutí `QI_RUN_MACROS=0`). Ověřeno testovacím formulářem: makra založila vše výše a při smazání vše uklidila.
+- Při zapnutých makrech si transakci řídí makra (`734179,10` „Zahájení transakce podmíněné Insertem“ ji otevře, makro po uložení potvrdí); vlastní `StartTran` MCP proto neotevírá, jinak „Transaction is already started“.
+- Pomocná makra s `AppServer.InsertDBRecord` aplikační logiku obcházejí. Formuláře „Drůbež“ takto vznikly nekonzistentní; opraveny makrem `3113198,11241` („MCP - doplnění napojení formuláře“) podle systémových maker a vložením spřažených tiskových sestav přes `286039,10`.
+
 ## 6. Prostředí
 
 - Mac s Apple Silicon, Wine 11 (`wine-stable` z tapu `gcenx/wine`; oficiální cask je od 1. 9. 2026 zakázaný), prefix `~/.wine-qi`, překladač `x86_64-w64-mingw32-gcc` (`brew install mingw-w64`). U `/Applications/Wine Stable.app` bylo nutné odstranit karanténní příznak.

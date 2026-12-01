@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import logging
+import os
 import re
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -31,6 +32,9 @@ TYPE_RICH = "13"
 
 # Largest binary value written through EConnect; verified byte-exact up to this size, flaky above ~150 kB.
 MAX_BINARY_WRITE = 100 * 1024
+
+
+RUN_MACROS = os.environ.get("QI_RUN_MACROS", "1").strip().lower() not in ("0", "no", "false", "ne")
 
 
 class UsageError(Exception):
@@ -119,6 +123,10 @@ class QI:
                 params: str | None = None, empty: bool = False):
         h = self.b.create(dsid)
         try:
+            # EConnect opens data sets with NOMACROS=1, i.e. without the macros bound to the slice
+            # (before/after save, open …). Those macros keep QI's logic consistent (e.g. a new form
+            # gets its root slice link, profile and tree entry), so they run unless QI_RUN_MACROS=0.
+            self.b.set_param(h, "NOMACROS", "0" if RUN_MACROS else "1")
             if params:
                 self.b.set_param(h, "PARAMS", params)
             if flt:
@@ -389,9 +397,15 @@ class QI:
                                          f"(sha256 {hashlib.sha256(cur).hexdigest()}) – nic nebylo zapsáno.")
             in_tran = False
             try:
-                self.b.call("STARTTRAN")
-                in_tran = True
-                steps.append("StartTran")
+                if RUN_MACROS:
+                    # The slice's own macros manage the transaction (QI starts it on insert in a
+                    # before-save macro and commits it in an after-save macro); a transaction opened
+                    # here would make them fail with "Transaction is already started".
+                    steps.append("transakci řídí makra datového řezu (NOMACROS=0)")
+                else:
+                    self.b.call("STARTTRAN")
+                    in_tran = True
+                    steps.append("StartTran")
                 if mode == "insert":
                     self.b.ds("APPEND", h)
                     steps.append("DSAppend")
@@ -421,8 +435,16 @@ class QI:
                                                f"{'záznam nenalezen' if got is None else str(len(got)) + ' B'})")
                         steps.append("kontrolní čtení binárních údajů před CommitTran")
                         if bad:
-                            self.b.call("ROLLBACK")
-                            in_tran = False
+                            if in_tran:
+                                self.b.call("ROLLBACK")
+                                in_tran = False
+                            else:
+                                try:
+                                    self.b.call("ROLLBACK")
+                                except QIError:
+                                    raise UsageError(
+                                        "POZOR: binární data po uložení neodpovídají zapsaným a makra datového řezu "
+                                        "už změnu potvrdila – záznam je uložen poškozený, obnov ho. Údaje: " + "; ".join(bad))
                             raise UsageError(
                                 "Binární data po uložení neodpovídají zapsaným – transakce byla vrácena "
                                 "(RollbackTran), nic nebylo uloženo. Údaje: " + "; ".join(bad))
@@ -430,9 +452,17 @@ class QI:
                     self.b.ds("DELETE", h)
                     steps.append("DSDelete")
                     new_id = rec_id
-                self.b.call("COMMIT")
-                in_tran = False
-                steps.append("CommitTran")
+                if in_tran:
+                    self.b.call("COMMIT")
+                    in_tran = False
+                    steps.append("CommitTran")
+                else:
+                    # Close a transaction a macro may have left open; none open is the normal case.
+                    try:
+                        self.b.call("COMMIT")
+                        steps.append("CommitTran (transakce otevřená makrem)")
+                    except QIError:
+                        pass
             except QIError as err:
                 # The error is already captured (verbatim) in err; now undo everything.
                 cleanup = []
@@ -441,12 +471,14 @@ class QI:
                     cleanup.append("DSCancel: OK")
                 except QIError as e2:
                     cleanup.append(f"DSCancel selhal: [{e2.code}] {e2.text}")
-                if in_tran:
-                    try:
-                        self.b.call("ROLLBACK")
-                        cleanup.append("RollbackTran: OK")
-                    except QIError as e2:
+                try:
+                    self.b.call("ROLLBACK")
+                    cleanup.append("RollbackTran: OK")
+                except QIError as e2:
+                    if in_tran:
                         cleanup.append(f"RollbackTran selhal: [{e2.code}] {e2.text}")
+                    else:
+                        cleanup.append("RollbackTran: žádná otevřená transakce")
                 raise WriteFailed(err, steps, cleanup)
             result = {"record_id": new_id, "steps": steps}
             if verify and mode != "delete" and new_id:

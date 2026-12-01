@@ -81,6 +81,8 @@ Pravidla (platí pro všechny formuláře TFDyna; tiskové sestavy TFPrinter prv
   nadřazené komponenty (u komponent přímo na formuláři pod kořen),
 - datové komponenty TAppDataSet, TDataSource, TDSMemVars prvky nemají a jmenují se libovolně (DataSet1 …);
   TAppDataSet má DSID = řez a DSPF = id vazby formulář–řez v 910,0.
+Nový formulář: vlož ho do 928,0 (název 2631,0, zkratka 8058,0, zodpovědná osoba 33606,10) – makra doplní
+kořen 900,0, strom, profil a tisk; pak vazbu na datový řez přes 910,0 (ic_a = řez, ic_b = formulář) a vzhled.
 Postup pro nový vzhled: qi_add_form_element(layout_id, "TFDyna") → RootElementID; pro každou viditelnou
 komponentu qi_add_form_element(layout_id, třída, parent_element_id = prvek rodiče, order) → dfm_name; pak DFM
 s těmito jmény ulož přes qi_save_layout. qi_save_layout vzhled bez správných prvků odmítne a vypíše, co chybí.
@@ -104,8 +106,27 @@ DB struktury a změny jsou ihned vidět. u nových záznamů přidělí server.
 Záznamy vzniklé v jiné databázi (jiné u, např. systémové objekty u=0 nebo objekty dodavatele) upravit NELZE –
 server vrátí MessageID 12825,0 „Nemáte právo pracovat se záznamem, který vznikl v databázi s číslem licence …“.
 To je očekávané chování, ne chyba: cizí objekty se přizpůsobují vytvořením kopie / vlastní varianty.
-Každý zápis je jedna uzavřená jednotka (StartTran → změna → DSPost → CommitTran); při chybě se provede
-DSCancel a RollbackTran, takže nic nezůstane rozpracované.
+Každý zápis je jedna uzavřená jednotka; při chybě se provede DSCancel a RollbackTran, takže nic nezůstane
+rozpracované.
+
+## Makra datových řezů – konzistence (DŮLEŽITÉ)
+Tento server otevírá řezy s NOMACROS=0, takže při zápisu běží makra navázaná na řez (před/po uložení,
+před výmazem …) stejně jako v klientovi. Ta drží systém konzistentní: např. vložení formuláře do 928,0 samo
+založí kořenovou vazbu na řez 900,0, zařazení do stromu programových funkcí, základní profil a spřaženou
+tiskovou sestavu; vložení vazby formulář–řez do 910,0 ji synchronizuje pod kořen; smazání formuláře uklidí
+vše navázané. Transakci si při tom řídí makra sama.
+Proto:
+- Zapisuj VŽDY přes datový řez, kterým to dělá klient (qi_insert_record / qi_update_record / qi_delete_record):
+  formuláře 928,0, tiskové výstupy 929,0, vazby formulář–řez 910,0, makra 930,0, …
+- NEOBCHÁZEJ logiku přímými serverovými voláními v pomocných makrech (AppServer.InsertDBRecord,
+  SetDBAtrValue …) – ta žádná makra ani aplikační logiku nespustí a vzniknou nekonzistentní objekty
+  (formulář bez kořene 900,0, bez stromu, s chybou SQLParse „Right side of "=" operator expected“ v klientovi).
+  Přímá volání použij jen tam, kde to dělá i systém, a podle existujícího systémového makra (najdi ho přes
+  qi_search_macros a řiď se jím).
+- Povinné údaje a kontroly aplikační logiky hlásí server chybou (např. „Není vyplněn povinný údaj …“) –
+  doplň údaj a zkus znovu, nehledej obchvat.
+- Makra navázaná na řez najdeš v 945,0 (makra záznamu: ic_a = řez, ic_b = makro, 13591,0 typ události),
+  946,0 (makra údaje), 925,0/926,0 (makra datového objektu/atributu).
 
 ## Chyby
 Chyby aplikačního serveru dostáváš doslova a celé (včetně MessageID, Main message a Detail message) – nic
