@@ -19,8 +19,18 @@ Požadavky
   EConnect.dll, libcrypto-3-x64.dll a libssl-3-x64.dll ze složky nainstalovaného klienta QI
   správné verze.
 
-Instalace
----------
+Instalace jedním klikem (doporučeno, od verze 0.1.7)
+---------------------------------------------------
+1. Stáhněte z vydání soubor qi-mcp-vX.Y.Z.mcpb.
+2. Otevřete ho dvojklikem (nebo přetáhněte do okna Claude Desktop, případně
+   Settings → Extensions → Install Extension) a potvrďte instalaci.
+3. Vyplňte adresu serveru, port, uživatele a heslo. Heslo uloží Claude Desktop
+   do úložiště hesel Windows, ne do konfiguračního souboru.
+4. Údaje se později mění v Settings → Extensions → QI → Configure.
+Spojení se ověří při prvním dotazu do QI; případná chyba serveru se zobrazí celá.
+
+Ruční instalace ze ZIPu
+-----------------------
 1. Rozbalte ZIP kamkoli (např. C:\QI-MCP). Vedle sebe musí zůstat qi-mcp.exe, setup.bat
    a složka econnect.
 2. Spusťte setup.bat a zadejte adresu serveru, port, uživatelské jméno a heslo.

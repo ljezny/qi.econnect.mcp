@@ -61,16 +61,32 @@ jobs:
           Compress-Archive -Path release/qi-mcp -DestinationPath $name
           "name=$name" >> $env:GITHUB_OUTPUT
 
+      - name: Build the Claude Desktop bundle (.mcpb)
+        id: mcpb
+        run: |
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then v="${GITHUB_REF_NAME#v}"; else v="0.0.0"; fi
+          mkdir -p bundle/server/econnect
+          cp server/dist/qi-mcp.exe bundle/server/
+          cp vendor/econnect/*.dll vendor/econnect/VERSION.txt bundle/server/econnect/
+          python -c "import json,sys; p='server/packaging/mcpb/manifest.json'; m=json.load(open(p,encoding='utf-8')); m['version']=sys.argv[1]; json.dump(m,open('bundle/manifest.json','w',encoding='utf-8'),ensure_ascii=False,indent=2)" "$v"
+          npx -y @anthropic-ai/mcpb@2.1.2 validate bundle/manifest.json
+          name="qi-mcp-${GITHUB_REF_NAME//\//-}.mcpb"
+          [ "$GITHUB_REF_TYPE" = "tag" ] || name="qi-mcp-${GITHUB_SHA:0:7}.mcpb"
+          npx -y @anthropic-ai/mcpb@2.1.2 pack bundle "$name"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
       - uses: actions/upload-artifact@v4
         with:
           name: qi-mcp-windows
-          path: ${{ steps.zip.outputs.name }}
+          path: |
+            ${{ steps.zip.outputs.name }}
+            ${{ steps.mcpb.outputs.name }}
 
       - name: Publish release
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" "${{ steps.zip.outputs.name }}" \
+          gh release create "$GITHUB_REF_NAME" "${{ steps.mcpb.outputs.name }}" "${{ steps.zip.outputs.name }}" \
             --title "QI MCP $GITHUB_REF_NAME (Windows)" \
             --notes-file server/packaging/README-windows.txt

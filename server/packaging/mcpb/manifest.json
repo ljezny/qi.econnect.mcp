@@ -1,0 +1,78 @@
+{
+  "manifest_version": "0.3",
+  "name": "qi-mcp",
+  "display_name": "QI",
+  "version": "0.0.0",
+  "description": "Informační systém QI pro Clauda: datový model, datové řezy, formuláře, makra a data přes QI EConnect.",
+  "long_description": "Claude pracuje s informačním systémem QI jako virtuální vývojář: prochází a spravuje datový model, datové řezy, formuláře a jejich vzhledy, programuje makra a čte i zapisuje data. Připojuje se k aplikačnímu serveru QI přes EConnect s právy zadaného uživatele; při zápisu běží makra datových řezů jako v klientovi. Chyby aplikačního serveru dostává Claude celé a beze změny.\n\nPotřebuje síťový přístup k aplikačnímu serveru QI (místní síť nebo VPN). Knihovna EConnect.dll v balíčku musí odpovídat verzi aplikačního serveru.",
+  "author": {
+    "name": "Adaptica"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ljezny/qi.econnect.mcp"
+  },
+  "homepage": "https://github.com/ljezny/qi.econnect.mcp",
+  "server": {
+    "type": "binary",
+    "entry_point": "server/qi-mcp.exe",
+    "mcp_config": {
+      "command": "${__dirname}/server/qi-mcp.exe",
+      "args": [],
+      "env": {
+        "QI_SERVER": "${user_config.server}",
+        "QI_PORT": "${user_config.port}",
+        "QI_USER": "${user_config.user}",
+        "QI_PASS": "${user_config.password}",
+        "QI_RUN_MACROS": "${user_config.run_macros}",
+        "QI_AUTO_UPDATE": "${user_config.auto_update}"
+      }
+    }
+  },
+  "tools_generated": true,
+  "compatibility": {
+    "platforms": ["win32"]
+  },
+  "user_config": {
+    "server": {
+      "type": "string",
+      "title": "Adresa aplikačního serveru QI",
+      "description": "IP adresa nebo název počítače s aplikačním serverem QI, např. 10.0.0.15.",
+      "required": true
+    },
+    "port": {
+      "type": "number",
+      "title": "Port",
+      "description": "Port aplikačního serveru QI.",
+      "default": 42444,
+      "min": 1,
+      "max": 65535,
+      "required": true
+    },
+    "user": {
+      "type": "string",
+      "title": "Uživatel QI",
+      "description": "Přihlašovací jméno do QI. Claude pracuje s právy tohoto uživatele.",
+      "required": true
+    },
+    "password": {
+      "type": "string",
+      "title": "Heslo",
+      "description": "Heslo uživatele QI.",
+      "sensitive": true,
+      "required": true
+    },
+    "run_macros": {
+      "type": "boolean",
+      "title": "Spouštět makra datových řezů",
+      "description": "Při zápisu přes datový řez běží jeho makra jako v klientovi QI. Vypínat jen výjimečně.",
+      "default": true
+    },
+    "auto_update": {
+      "type": "boolean",
+      "title": "Automatické aktualizace",
+      "description": "Při spuštění zkontroluje nové vydání na GitHubu a stáhne ho; použije se po dalším spuštění Claude Desktop.",
+      "default": true
+    }
+  }
+}
