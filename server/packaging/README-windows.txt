@@ -43,9 +43,33 @@ Ruční instalace ze ZIPu
 
 Bezpečnost
 ----------
-Heslo je uloženo jako PROSTÝ TEXT v souboru claude_desktop_config.json
-(v položce mcpServers.qi.env.QI_PASS). Používejte účet s přiměřenými právy.
+Od verze 0.1.8 setup ve výchozím stavu ukládá heslo do Správce pověření Windows
+(Ovládací panely → Správce pověření → Pověření systému Windows → Obecná pověření,
+položka „QI-MCP/<název>“). V claude_desktop_config.json je pak jen odkaz QI_PASS_REF.
+Starý způsob (heslo jako prostý text v QI_PASS) zůstává funkční; vynutí ho parametr
+--store-password config. Starší zálohy konfigurace (…json.backup-*) mohou heslo v prostém
+textu obsahovat – pokud je nepotřebujete, smažte je.
 Server nikdy nevrací hesla uživatelů QI (údaje „Heslo“ se zobrazují jako <skryto>).
+
+Více databází najednou
+----------------------
+Každá databáze QI = jedna položka serveru v Claude Desktop. Další databázi přidáte tak,
+že setup spustíte s jiným názvem, např. pro vývojovou DB nástrojů (uzel 11460):
+
+   qi-mcp.exe --setup --name qi-11460
+
+Ostatní položky (např. „qi“) zůstanou beze změny. Nástroje nové položky mají v Claude
+vlastní prefix. Další položky mají vypnuté automatické aktualizace (QI_AUTO_UPDATE=0),
+aktualizuje je položka „qi“, protože všechny používají stejný qi-mcp.exe.
+Heslo lze do Správce pověření uložit i ručně:
+   cmdkey /generic:QI-MCP/qi-11460 /user:<jméno> /pass
+a v konfiguraci místo QI_PASS uvést "QI_PASS_REF": "wincred:QI-MCP/qi-11460".
+
+Režim jen pro čtení
+-------------------
+Položka s "QI_MODE": "readonly" (setup: --mode readonly) odmítne všechny zápisové nástroje.
+Doporučeno pro každé připojení k jiné než vývojové databázi. Stav ukazuje qi_session_info
+(položky profil, režim, heslo_z).
 
 Přesunutí nebo změna údajů
 --------------------------

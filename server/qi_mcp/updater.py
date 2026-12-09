@@ -136,8 +136,49 @@ def run_at_startup(app: str) -> None:
     if not (getattr(sys, "frozen", False) and sys.platform == "win32") and not os.environ.get("QI_UPDATE_FORCE"):
         status["state"] = "jen u vydání pro Windows"
         return
+    lock = acquire_lock(app)
+    if lock is None:
+        status["state"] = "přeskočeno – aktualizaci právě provádí jiná instance serveru"
+        log.info("update: %s", status["state"])
+        return
     try:
         status["state"] = check_and_update(app)
     except Exception as e:  # network down, GitHub unreachable, disk problem: keep serving
         status["state"] = f"kontrola aktualizace selhala: {type(e).__name__}: {e}"
+    finally:
+        release_lock(lock)
     log.info("update: %s", status["state"])
+
+
+LOCK_NAME = "qi-mcp.update.lock"
+LOCK_STALE_S = 15 * 60
+
+
+def acquire_lock(app: str, now: float | None = None) -> str | None:
+    """Several server entries (e.g. qi and qi-11460) share one qi-mcp.exe and start together with
+    Claude Desktop. Only one of them may check and replace the exe. Returns the lock path, or None
+    when another instance holds a fresh lock. A lock older than LOCK_STALE_S is taken over."""
+    import time
+    path = os.path.join(app, LOCK_NAME)
+    now = time.time() if now is None else now
+    for _ in range(2):
+        try:
+            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            with os.fdopen(fd, "w") as f:
+                f.write(f"{os.getpid()} {now}\n")
+            return path
+        except FileExistsError:
+            try:
+                if now - os.path.getmtime(path) < LOCK_STALE_S:
+                    return None
+                os.remove(path)  # stale lock of a crashed instance
+            except OSError:
+                return None
+    return None
+
+
+def release_lock(path: str) -> None:
+    try:
+        os.remove(path)
+    except OSError:
+        pass

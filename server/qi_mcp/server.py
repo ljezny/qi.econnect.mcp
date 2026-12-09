@@ -20,7 +20,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp_types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import Field
 
-from . import dfm
+from . import credentials, dfm
 from .bridge import Bridge, BridgeDied, QIError
 from .qi import (QI, PASSWORD_FIELD, UsageError, WriteFailed, b64, dfm_from_binary, dfm_to_binary, element_problems,
                  key_filter, like, norm_id, params_text, sha256, side_filter)
@@ -31,6 +31,11 @@ INSTRUCTIONS = """\
 Jsi „virtuální vývojář“ informačního systému QI (ERP od QI Group) a pracuješ s ním přes knihovnu EConnect
 s oprávněními přihlášeného uživatele. Můžeš číst i měnit datový model, formuláře (vzhledy jako DFM text), makra
 i data. Čtení je bezpečné; zápisy dělej jen tehdy, když o ně uživatel žádá, a vždy nejdřív ověř, co měníš.
+
+## Více databází
+Každá položka serveru v Claude Desktop (např. „qi“, „qi-11460“) je připojená k jedné databázi QI; nástroje mají
+prefix podle názvu položky. Než začneš měnit, ověř přes qi_session_info, ke které databázi a v jakém režimu
+(dev / readonly) nástroj pracuje. V režimu readonly zápisové nástroje odmítnou práci.
 
 ## Identifikátory
 Každý objekt/záznam má klíč „ic,u“ (např. „3687,10“): u = číslo databáze (licence), ve které záznam vznikl,
@@ -145,17 +150,30 @@ mcp = MCPServer(name="qi", title="QI – virtuální vývojář", instructions=I
 _qi: QI | None = None
 _qi_lock = threading.Lock()
 
+# Configuration of this server entry (one entry in claude_desktop_config.json = one QI database).
+#   QI_PROFILE  name of the entry (informative, set by --setup, e.g. "qi-11460")
+#   QI_MODE     "dev" (default, writes allowed) | "readonly" (all writing tools refuse)
+MODE = os.environ.get("QI_MODE", "dev").strip().lower() or "dev"
+if MODE not in ("dev", "readonly"):
+    MODE = "readonly"  # unknown value: fail safe
+PROFILE = {"název": os.environ.get("QI_PROFILE", "qi"), "režim": MODE, "heslo": "zatím nenačteno"}
+
 
 def get_qi() -> QI:
     global _qi
     with _qi_lock:
         if _qi is None:
-            missing = [k for k in ("QI_SERVER", "QI_PORT", "QI_USER", "QI_PASS") if not os.environ.get(k)]
+            missing = [k for k in ("QI_SERVER", "QI_PORT", "QI_USER") if not os.environ.get(k)]
             if missing:
                 raise UsageError("Server MCP není nakonfigurován – chybí proměnné prostředí: " + ", ".join(missing))
             try:
+                password, source = credentials.resolve()
+            except credentials.CredentialError as e:
+                raise UsageError(f"Server MCP není nakonfigurován – {e}")
+            PROFILE["heslo"] = source
+            try:
                 bridge = Bridge(
-                    os.environ["QI_SERVER"], os.environ["QI_PORT"], os.environ["QI_USER"], os.environ["QI_PASS"],
+                    os.environ["QI_SERVER"], os.environ["QI_PORT"], os.environ["QI_USER"], password,
                     econnect_dir=os.environ.get("QI_ECONNECT_DIR"), wineprefix=os.environ.get("QI_WINEPREFIX"),
                 )
             except ValueError as e:
@@ -207,6 +225,14 @@ def call(fn, retry: bool = True) -> CallToolResult:
         return err(f"Neočekávaná chyba MCP serveru: {type(e).__name__}: {e}\n{traceback.format_exc()}")
 
 
+def call_write(fn) -> CallToolResult:
+    """Run a writing tool body; refused without contacting QI when the entry is read-only."""
+    if MODE == "readonly":
+        return err(f"Server MCP „{PROFILE['název']}“ je nastaven jen pro čtení (QI_MODE=readonly) – "
+                   "zápis nebyl proveden. Pro zápis použijte položku nastavenou pro vývojovou databázi.")
+    return call(fn, retry=False)
+
+
 RO = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
 WRITE = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=False)
 WRITE_IDEMPOTENT = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
@@ -225,6 +251,9 @@ def qi_session_info() -> CallToolResult:
     def body(qi: QI):
         return ok({
             "server": f"{qi.b.server}:{qi.b.port}",
+            "profil": PROFILE["název"],
+            "režim": PROFILE["režim"],
+            "heslo_z": PROFILE["heslo"],
             "qi_mcp_version": __version__,
             "aktualizace": updater.status["state"],
             "econnect_version": qi.b.version,
@@ -469,7 +498,7 @@ def qi_insert_record(slice_id: IdArg, values: Values = None, binary_values: BinV
             raise UsageError("Zadej alespoň jednu hodnotu (values nebo binary_values).")
         return ok({"result": "Záznam vložen a transakce potvrzena.",
                    **qi.write(slice_id, "insert", None, values, _decode_b64_map(binary_values), params_text(params))})
-    return call(body, retry=False)
+    return call_write(body)
 
 
 @mcp.tool(annotations=WRITE_IDEMPOTENT, description=(
@@ -485,7 +514,7 @@ def qi_update_record(slice_id: IdArg, record_id: IdArg, values: Values = None, b
         return ok({"result": "Záznam uložen a transakce potvrzena.",
                    **qi.write(slice_id, "update", record_id, values, _decode_b64_map(binary_values),
                               params_text(params), expected=expected_values)})
-    return call(body, retry=False)
+    return call_write(body)
 
 
 @mcp.tool(annotations=DESTRUCTIVE, description=(
@@ -497,7 +526,7 @@ def qi_delete_record(slice_id: IdArg, record_id: IdArg,
     def body(qi: QI):
         return ok({"result": "Záznam smazán a transakce potvrzena.",
                    **qi.write(slice_id, "delete", record_id, params=params_text(params), expected=expected_values)})
-    return call(body, retry=False)
+    return call_write(body)
 
 
 # ------------------------------------------------------------ forms and layouts
@@ -599,7 +628,7 @@ def qi_save_layout(layout_id: IdArg, dfm_text: Annotated[str, Field(description=
                 raise UsageError(f"Vzhled {lid} se od načtení změnil (sha256 {sha256(got[2])}) – nic nebylo zapsáno.")
         r = qi.write("915,0", "update", lid, binary_values={"685,0": new})
         return ok({"result": "Vzhled uložen a transakce potvrzena.", "size_bytes": len(new), "sha256": sha256(new), **r})
-    return call(body, retry=False)
+    return call_write(body)
 
 
 @mcp.tool(annotations=WRITE, description=(
@@ -616,7 +645,7 @@ def qi_add_form_element(layout_id: IdArg,
                         order: Annotated[int, Field(description="Pořadí mezi sourozenci (0, 1, …).")] = 0) -> CallToolResult:
     def body(qi: QI):
         return ok(qi.add_form_element(layout_id, component_class, parent_element_id, order))
-    return call(body, retry=False)
+    return call_write(body)
 
 
 # ------------------------------------------------------------ macros
@@ -684,7 +713,7 @@ def qi_save_macro(source: Annotated[str, Field(description="Kompletní zdrojový
                 raise UsageError("Nové makro potřebuje name.")
             r = qi.write("930,0", "insert", None, vals)
         return ok({"result": "Makro uloženo a transakce potvrzena.", **r})
-    return call(body, retry=False)
+    return call_write(body)
 
 
 @mcp.tool(annotations=DESTRUCTIVE, description=(
@@ -697,7 +726,7 @@ def qi_run_macro(macro_id: IdArg, param: str = "") -> CallToolResult:
         if truncated:
             res["note"] = "Návratová hodnota vyplnila celý buffer (8M znaků) a může být useknutá; makro se znovu nespouští."
         return ok(res)
-    return call(body, retry=False)
+    return call_write(body)
 
 
 @mcp.tool(annotations=RO, description=(
