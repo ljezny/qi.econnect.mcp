@@ -37,7 +37,10 @@ bridge/build.sh                                   # only if qi-bridge.c changed
 /opt/homebrew/bin/python3.12 -m venv .venv && .venv/bin/pip install "mcp>=2.3,<3"
 ```
 
-Configuration is environment-only: `QI_SERVER`, `QI_PORT`, `QI_USER`, `QI_PASS`, optional
+Configuration is environment-only: `QI_SERVER`, `QI_PORT`, `QI_USER`, and the password as `QI_PASS` (plain) or
+`QI_PASS_REF` (`wincred:<target>`, Windows Credential Manager, see `qi_mcp/credentials.py`); optional `QI_PROFILE`
+(entry name shown by `qi_session_info`), `QI_MODE` (`dev` default / `readonly` = writing tools refuse; any other
+value is treated as `readonly`), optional
 `QI_ECONNECT_DIR` (default `/cesta/k/qi.econnect.mcp/EConnect_pack`), `QI_WINEPREFIX` (default `~/.wine-qi`),
 `QI_WINE` (default `/opt/homebrew/bin/wine`), `QI_LOG_LEVEL`. The Wine variables (`WINEARCH`, `WINEDEBUG`,
 `MVK_CONFIG_LOG_LEVEL`, `WINEDLLOVERRIDES`) are set by the server itself for the bridge process. The password
@@ -81,7 +84,11 @@ invalid JSON file is refused untouched. The entry's command is the running exe (
 `run_server.py`; env gets `QI_SERVER/QI_PORT/QI_USER/QI_PASS` (+ `QI_ECONNECT_DIR` only if non-default; on macOS
 also `PATH`). Then restart Claude Desktop completely.
 Non-interactive: `--server HOST --port 42444 --user NAME --password-env VAR [--econnect-dir DIR]
-[--config-path FILE] [--no-pause]`. On Windows the console waits for a key at the end unless `--no-pause`.
+[--name ENTRY] [--store-password wincred|config] [--mode dev|readonly] [--config-path FILE] [--no-pause]`.
+`--name` (default `qi`) writes `mcpServers.<name>` and leaves other entries alone, so several QI databases can be
+configured side by side; entries other than `qi` get `QI_AUTO_UPDATE=0` (they share one exe, and the updater also
+takes a lock file `qi-mcp.update.lock` next to the exe). On Windows the password goes to the Credential Manager
+(`QI-MCP/<name>`) and the entry gets `QI_PASS_REF` unless `--store-password config`. On Windows the console waits for a key at the end unless `--no-pause`.
 
 ## Windows (native, no Wine) – UNTESTED
 
